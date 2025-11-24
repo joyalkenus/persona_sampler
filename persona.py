@@ -34,7 +34,7 @@ class PreferencePredictor:
         # Create a mapping of index to rating
         index_to_rating = dict(zip(predictions['index'], predictions['ratings']))
         
-        # Apply the ratings to the DataFrame
-        data['Preference'] = data['Index'].map(index_to_rating)
+        # Use .loc to apply ratings to the DataFrame to avoid SettingWithCopyWarning
+        data.loc[:, 'Preference'] = data['Index'].map(index_to_rating)
         
         return data

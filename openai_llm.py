@@ -16,15 +16,21 @@ class OpenAILLM(LLMInterface):
         self.message_history = []  # Initialize an empty list to store message history
 
     def predict_preferences(self, inputs: List[str], indices: List[int]) -> Dict[str, List[int]]:
-        numbered_inputs = [f"{indices[i]}. {text}" for i, text in enumerate(inputs)]
+        # Convert each input to a string to avoid slicing errors, and truncate to 500 characters
+        numbered_inputs = [f"{indices[i]}. {str(text)[:500]}" for i, text in enumerate(inputs)]
         prompts = "Make sure to rate each post based on the persona you are imagining when rating.\n" + self.prompt + "\n".join(numbered_inputs)
+
+        # Clear history if it's getting too long (optional safety measure)
+        if len(self.message_history) >= 10:
+            self.clear_history()
 
         # Add the current prompt to the message history
         self.message_history.append({"role": "user", "content": prompts})
 
         try:
-            # Prepare messages including system prompt and message history
-            messages = [{"role": "system", "content": self.system_prompt}] + self.message_history
+            # Use only the last 5 messages for the API call
+            recent_history = self.message_history[-5:] if len(self.message_history) > 5 else self.message_history
+            messages = [{"role": "system", "content": self.system_prompt}] + recent_history
 
             completion = self.client.beta.chat.completions.parse(
                 model=self.model,
@@ -36,12 +42,9 @@ class OpenAILLM(LLMInterface):
             
             # Add the LLM's response to the message history
             self.message_history.append({"role": "assistant", "content": str(parsed_response)})
-            
-            # Limit the message history to the last N messages (e.g., 10) to prevent it from growing too large and consuming too much tokens
-            max_history = 10
-            self.message_history = self.message_history[-max_history:]
+            self.message_history = self.message_history[-5:]  # Maintain max 5 messages
 
-            # Check if the number of returned indices and ratings match the input
+            # Validate the response length
             if len(parsed_response.index) != len(indices) or len(parsed_response.ratings) != len(indices):
                 raise ValueError(f"Mismatch in returned data. Expected {len(indices)} items, got {len(parsed_response.index)} indices and {len(parsed_response.ratings)} ratings.")
             
@@ -51,7 +54,6 @@ class OpenAILLM(LLMInterface):
             }
         except Exception as e:
             print(f"Error in predict_preferences: {e}")
-            # Raise the exception to be handled by the caller
             raise
 
     def clear_history(self):

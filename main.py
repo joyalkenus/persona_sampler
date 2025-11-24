@@ -6,7 +6,7 @@ from persona import PreferencePredictor, LLMInterface
 from openai_llm import OpenAILLM
 import time
 
-def load_config(config_file: str = 'config.yaml') -> dict:
+def load_config(config_file: str = 'config1.yaml') -> dict:
     with open(config_file, 'r') as file:
         config = yaml.safe_load(file)
     
@@ -32,35 +32,39 @@ def process_csv(config: dict, llm: LLMInterface):
         df.reset_index(inplace=True)
         df.rename(columns={'index': 'Index'}, inplace=True)
 
-    # Predict preferences in batches
-    results = []
+    results = []    
+    max_rows = min(config['samples'], len(df))
     
-    max_rows = min(config['samples'], len(df))  
-    for i in range(0, max_rows, config['batch_size']):
-        batch = df.iloc[i:i + config['batch_size']]
-        max_retries = 3
-        for attempt in range(max_retries):
-            try:
-                result_batch = predictor.predict_batch(batch)
-                results.append(result_batch)
-                print(f"Processed batch {i // config['batch_size'] + 1}")
-                break
-            except Exception as e:
-                print(f"Error processing batch (attempt {attempt + 1}/{max_retries}): {e}")
-                if attempt < max_retries - 1:
-                    print("Retrying...")
-                    time.sleep(2)  
-                else:
-                    print(f"Failed to process batch after {max_retries} attempts. Skipping...")
-                    # Append the original batch without predictions
-                    batch['Preference'] = None
-                    results.append(batch)
-
-    # Concatenate all results and save to a new CSV
-    final_df = pd.concat(results, ignore_index=True)
-    final_df.to_csv(config['output_file'], index=False)
-
-    print(f"All batches processed and saved to '{config['output_file']}'")
+    try:
+        for i in range(0, max_rows, config['batch_size']):
+            batch = df.iloc[i:i + config['batch_size']]
+            max_retries = 3
+            for attempt in range(max_retries):
+                try:
+                    result_batch = predictor.predict_batch(batch)
+                    results.append(result_batch)
+                    print(f"Processed batch {i // config['batch_size'] + 1}")
+                    break
+                except Exception as e:
+                    print(f"Error processing batch (attempt {attempt + 1}/{max_retries}): {e}")
+                    if attempt < max_retries - 1:
+                        print("Retrying...")
+                        time.sleep(2)
+                    else:
+                        print(f"Failed to process batch after {max_retries} attempts. Skipping...")
+                        batch.loc[:, 'Preference'] = None
+                        results.append(batch)
+    except KeyboardInterrupt:
+        print("Program interrupted. Saving progress so far...")
+    except Exception as e:
+        print(f"Fatal error occurred: {e}")
+    finally:
+        if results:
+            final_df = pd.concat(results, ignore_index=True)
+        else:
+            final_df = df
+        final_df.to_csv(config['output_file'], index=False)
+        print(f"All processed batches saved to '{config['output_file']}'")
 
 if __name__ == "__main__":
     load_dotenv()
